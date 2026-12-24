@@ -227,14 +227,19 @@ def get_usage(request, group=None, fn=None, key=None, rate=None, method=ALL,
     cache_key = _make_cache_key(group, window, rate, value, method)
 
     count = None
-    try:
-        added = cache.add(cache_key, initial_value, period + EXPIRATION_FUDGE)
-    except socket.gaierror:  # for redis
-        added = False
-    if added:
-        count = initial_value
+    if not increment:
+        try:
+            count = cache.get(cache_key, initial_value)
+        except socket.gaierror:  # for redis / memcached connection errors
+            count = initial_value
     else:
-        if increment:
+        try:
+            added = cache.add(cache_key, initial_value, period + EXPIRATION_FUDGE)
+        except socket.gaierror:  # for redis
+            added = False
+        if added:
+            count = initial_value
+        else:
             try:
                 # python3-memcached will throw a ValueError if the server is
                 # unavailable or (somehow) the key doesn't exist. redis, on the
@@ -242,8 +247,6 @@ def get_usage(request, group=None, fn=None, key=None, rate=None, method=ALL,
                 count = cache.incr(cache_key)
             except ValueError:
                 pass
-        else:
-            count = cache.get(cache_key, initial_value)
 
     # Getting or setting the count from the cache failed
     if count is None or count is False:
