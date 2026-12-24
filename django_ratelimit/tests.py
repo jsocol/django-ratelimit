@@ -620,6 +620,50 @@ class CacheFailTests(TestCase):
         assert view(rf.get('/'))
         assert view(rf.get('/'))
 
+    @override_settings(RATELIMIT_FAIL_OPEN=True)
+    def test_fail_open_on_cache_add_exception(self):
+        from unittest.mock import patch
+
+        from django.core.cache import caches
+
+        with patch.object(caches['default'], 'add', side_effect=ConnectionError('redis down')):
+            assert get_usage(rf.get('/'), group='add-exc', key='ip', rate='1/m', increment=True) is None
+            assert is_ratelimited(rf.get('/'), group='add-exc', key='ip', rate='1/m', increment=True) is False
+
+    @override_settings(RATELIMIT_FAIL_OPEN=True)
+    def test_fail_open_on_cache_incr_exception(self):
+        from unittest.mock import patch
+
+        from django.core.cache import caches
+
+        default_cache = caches['default']
+        with patch.object(default_cache, 'add', return_value=False):
+            with patch.object(default_cache, 'incr', side_effect=ConnectionError('redis down')):
+                assert get_usage(rf.get('/'), group='incr-exc', key='ip', rate='1/m', increment=True) is None
+                assert is_ratelimited(rf.get('/'), group='incr-exc', key='ip', rate='1/m', increment=True) is False
+
+    @override_settings(RATELIMIT_FAIL_OPEN=True)
+    def test_fail_open_on_cache_get_exception(self):
+        from unittest.mock import patch
+
+        from django.core.cache import caches
+
+        default_cache = caches['default']
+        with patch.object(default_cache, 'add', return_value=False):
+            with patch.object(default_cache, 'get', side_effect=ConnectionError('redis down')):
+                assert get_usage(rf.get('/'), group='get-exc', key='ip', rate='1/m', increment=False) is None
+                assert is_ratelimited(rf.get('/'), group='get-exc', key='ip', rate='1/m', increment=False) is False
+
+    @override_settings(RATELIMIT_FAIL_OPEN=False)
+    def test_cache_exception_propagates_when_fail_open_false(self):
+        from unittest.mock import patch
+
+        from django.core.cache import caches
+
+        with patch.object(caches['default'], 'add', side_effect=ConnectionError('redis down')):
+            with self.assertRaises(ConnectionError):
+                get_usage(rf.get('/'), group='prop-exc', key='ip', rate='1/m', increment=True)
+
 
 def my_ip(req):
     return req.META['MY_THING']
