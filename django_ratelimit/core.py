@@ -227,10 +227,15 @@ def get_usage(request, group=None, fn=None, key=None, rate=None, method=ALL,
     cache_key = _make_cache_key(group, window, rate, value, method)
 
     count = None
+    fail_open = getattr(settings, 'RATELIMIT_FAIL_OPEN', False)
     try:
         added = cache.add(cache_key, initial_value, period + EXPIRATION_FUDGE)
     except socket.gaierror:  # for redis
         added = False
+    except Exception:
+        if not fail_open:
+            raise
+        return None
     if added:
         count = initial_value
     else:
@@ -242,12 +247,21 @@ def get_usage(request, group=None, fn=None, key=None, rate=None, method=ALL,
                 count = cache.incr(cache_key)
             except ValueError:
                 pass
+            except Exception:
+                if not fail_open:
+                    raise
+                return None
         else:
-            count = cache.get(cache_key, initial_value)
+            try:
+                count = cache.get(cache_key, initial_value)
+            except Exception:
+                if not fail_open:
+                    raise
+                return None
 
     # Getting or setting the count from the cache failed
     if count is None or count is False:
-        if getattr(settings, 'RATELIMIT_FAIL_OPEN', False):
+        if fail_open:
             return None
         return {
             'count': 0,
