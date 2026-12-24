@@ -620,6 +620,30 @@ class CacheFailTests(TestCase):
         assert view(rf.get('/'))
         assert view(rf.get('/'))
 
+    def test_get_usage_without_increment_skips_cache_add(self):
+        from unittest.mock import patch
+
+        from django.core.cache import caches
+
+        from django_ratelimit.core import get_usage
+
+        cache = caches['default']
+        with patch.object(cache, 'add', wraps=cache.add) as mock_add:
+            with patch.object(cache, 'get', wraps=cache.get) as mock_get:
+                usage = get_usage(
+                    rf.get('/'),
+                    group='no-add-test',
+                    key='ip',
+                    rate='2/m',
+                    method=get_usage.ALL,
+                    increment=False,
+                )
+
+        assert mock_add.call_count == 0
+        assert mock_get.call_count == 1
+        assert usage['count'] == 0
+        assert usage['should_limit'] is False
+
 
 def my_ip(req):
     return req.META['MY_THING']
